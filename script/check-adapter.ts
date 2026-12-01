@@ -799,8 +799,20 @@ for (const bind of [",", " , ", "ctrl+,", "ctrl+, ", "x,,y", "x, ,y"]) {
   assert(editor.cursorOffset === 1, "comma should repeat find in reverse")
   vimKey(layers, "i")()
   const beforeInsert = editor.plainText
-  assert(!comma().defaultPrevented && editor.plainText.length === beforeInsert.length + 1, "insert comma should use native insertion once")
+  assert(comma().defaultPrevented && editor.plainText.length === beforeInsert.length + 1, "insert comma should be inserted by the plugin, not reach the host leader")
   assert(!comma(true).defaultPrevented && editor.plainText.length === beforeInsert.length + 2, "insert shifted comma should use native insertion once")
+  vimKey(layers, "escape")()
+  editor.plainText = "ab"
+  editor.cursorOffset = 0
+  vimKey(layers, "i")()
+  comma()
+  vimKey(layers, "escape")()
+  vimKey(layers, ".")()
+  assert(editor.plainText === ",,ab", "dot repeat should replay an inserted comma")
+  editor.plainText = "abc"
+  editor.cursorOffset = 0
+  vimKey(layers, "shift+r")()
+  assert(comma().defaultPrevented && editor.plainText === ",bc", "replace mode comma should overwrite, not reach the host leader")
   vimKey(layers, "escape")()
   context.keymap.mode.current = () => "autocomplete"
   assert(!comma().defaultPrevented && !comma(true).defaultPrevented, "comma and shifted comma should fall through outside the host base mode")

@@ -848,7 +848,12 @@ export function createPromptVim(
 
   function onComma(event: KeyEvent) {
     if (event.name !== "," || hasModifier(event)) return
-    if (runVimKey(event) === false) return
+    if (runVimKey(event) === false) {
+      // Insert the comma ourselves so a host leader bound to "," can't swallow it.
+      if (event.shift || !promptEditor() || !state.isInsert()) return
+      textarea().insertText(",")
+      syncStyle()
+    }
     event.preventDefault()
     event.stopPropagation()
   }
