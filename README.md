@@ -110,6 +110,8 @@ For options beginning with `vim_`, the prefix may be omitted in plugin configura
 | `normal_keybinds`               | Extra keybinds active only in Vim normal mode              |
 | `keybinds["vim.normal"]`        | Nested normal-mode keybind configuration                   |
 | `vim_escape_sequence`           | Use a two-key escape sequence like jk                      |
+| `vim_insert_cursor_style`       | Insert cursor shape: `line` (default), `block`, or `underline` |
+| `vim_insert_cursor_blinking`    | Blink the insert cursor (default `true`)                   |
 
 > [!NOTE]
 > Unsupported OCV options: `vim_line_motions`
