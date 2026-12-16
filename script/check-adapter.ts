@@ -644,6 +644,31 @@ for (const bind of [",", " , ", "ctrl+,", "ctrl+, ", "x,,y", "x, ,y"]) {
 }
 
 {
+  const { layers, context, cleanup } = await setup({
+    insert_cursor_style: "block",
+    insert_cursor_blinking: false,
+  })
+  const editor: any = fakeTextarea()
+  context.renderer.currentFocusedEditor = editor
+  vimKey(layers, "escape")()
+  vimKey(layers, "i")()
+  assert(editor.cursorStyle?.style === "block", "insert_cursor_style block should use a block cursor in insert mode")
+  assert(editor.cursorStyle?.blinking === false, "insert_cursor_blinking false should disable insert cursor blinking")
+  await cleanup?.()
+}
+
+{
+  const { layers, context, cleanup } = await setup({ vim_insert_cursor_style: "underline" })
+  const editor: any = fakeTextarea()
+  context.renderer.currentFocusedEditor = editor
+  vimKey(layers, "escape")()
+  vimKey(layers, "i")()
+  assert(editor.cursorStyle?.style === "underline", "vim_insert_cursor_style should configure the insert cursor style")
+  assert(editor.cursorStyle?.blinking === true, "insert cursor should blink by default")
+  await cleanup?.()
+}
+
+{
   const { layers, context, dispatched, cleanup, slots } = await setup()
   const commandLayer = layers.find((layer) => layer.commands?.some((command: any) => command.id === "ocv-plugin.toggle"))
   assert(commandLayer?.mode === "global", "vim palette commands must explicitly remain global while autocomplete is open")

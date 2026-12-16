@@ -8,6 +8,8 @@ import { createVimState, type VimMode, type VimRegister } from "./vim/state"
 
 const PROMPT_RENDER_PATCH = Symbol("ocv-plugin.prompt.render.patch")
 
+type CursorStyle = "block" | "line" | "underline"
+
 type PromptRenderPatch = {
   originalInsertText: TextareaLike["insertText"]
   patchedInsertText: TextareaLike["insertText"]
@@ -310,6 +312,8 @@ export function createPromptVim(
     systemClipboardRegister?: boolean
     langmap?: () => Record<string, string> | undefined
     vimEscapeSequence?: string
+    insertCursorStyle?: CursorStyle
+    insertCursorBlinking?: boolean
   },
 ) {
   let lastPromptEditor: TextareaLike | undefined
@@ -598,7 +602,10 @@ export function createPromptVim(
     editor.selectionFg = visual ? selectedForeground(context, context.theme.hue.accent[300]) : undefined
     if (state.isInsert()) {
       editor.showCursor = true
-      editor.cursorStyle = { style: "line", blinking: true }
+      editor.cursorStyle = {
+        style: input.insertCursorStyle ?? "line",
+        blinking: input.insertCursorBlinking ?? true,
+      }
       return
     }
     if (state.isReplace()) {
