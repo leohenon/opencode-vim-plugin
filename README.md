@@ -66,7 +66,7 @@ Numeric count prefixes are supported for motions and common operators.
 > As text objects, `p` is a blank-line-separated paragraph and `l` is the whole prompt buffer, matching nvim 0.13's `al`/`il`.
 
 > [!NOTE]
-> OpenCode v2 uses commas to separate alternative keybinds. Literal comma custom keybinds are unsupported; the plugin still handles Vim's `,` key.
+> OpenCode v2 uses commas to separate alternative keybinds. Literal comma custom keybinds are unsupported; the plugin still handles Vim's `,` key. In insert mode `,` always types a literal comma, so a host `leader` set to `,` does not fire from the prompt.
 
 ## Configuration
 
