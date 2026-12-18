@@ -14,6 +14,7 @@ const KV_ENABLED = "ocv-plugin.enabled.v2"
 
 type NormalBinding = { bind: string; cmd: string }
 type InitialMode = "normal" | "insert"
+type CursorStyle = "block" | "line" | "underline"
 
 type Options = {
   enabled: boolean
@@ -25,6 +26,8 @@ type Options = {
   systemClipboardRegister: boolean
   langmap?: Record<string, string>
   vimEscapeSequence?: string
+  insertCursorStyle: CursorStyle
+  insertCursorBlinking: boolean
   normalLeader?: string
   normalBindings: NormalBinding[]
 }
@@ -39,6 +42,10 @@ function nonEmptyString(value: unknown) {
 
 function readInitialMode(value: unknown): InitialMode | undefined {
   return value === "normal" || value === "insert" ? value : undefined
+}
+
+function readCursorStyle(value: unknown): CursorStyle | undefined {
+  return value === "block" || value === "line" || value === "underline" ? value : undefined
 }
 
 // Mirrors OpenCode v2's command IDs for OCV-style keybind compatibility.
@@ -280,6 +287,10 @@ function readOptions(input: unknown): Options {
     : undefined
   const escapeSequenceInput = nonEmptyString(options.escape_sequence) ?? nonEmptyString(options.vim_escape_sequence)
   const vimEscapeSequence = escapeSequenceInput?.length === 2 ? escapeSequenceInput : undefined
+  const insertCursorStyle =
+    readCursorStyle(options.insert_cursor_style) ?? readCursorStyle(options.vim_insert_cursor_style) ?? "line"
+  const insertCursorBlinkInput = options.insert_cursor_blinking ?? options.vim_insert_cursor_blinking
+  const insertCursorBlinking = typeof insertCursorBlinkInput === "boolean" ? insertCursorBlinkInput : true
   const keybinds = isRecord(options.keybinds) && isRecord(options.keybinds["vim.normal"]) ? options.keybinds["vim.normal"] : undefined
   const normalLeader = nonEmptyString(options.normal_leader) ?? nonEmptyString(options.vim_normal_leader) ?? nonEmptyString(keybinds?.leader)
   return {
@@ -292,6 +303,8 @@ function readOptions(input: unknown): Options {
     systemClipboardRegister,
     langmap,
     vimEscapeSequence,
+    insertCursorStyle,
+    insertCursorBlinking,
     normalLeader,
     normalBindings: readNormalBindings(options),
   }
@@ -427,6 +440,8 @@ const plugin = Plugin.define({
       systemClipboardRegister: options.systemClipboardRegister,
       langmap: () => options.langmap,
       vimEscapeSequence: options.vimEscapeSequence,
+      insertCursorStyle: options.insertCursorStyle,
+      insertCursorBlinking: options.insertCursorBlinking,
     })
 
     function syncEnabledStore() {
