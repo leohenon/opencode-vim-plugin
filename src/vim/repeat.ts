@@ -1,6 +1,7 @@
 import type { TextareaRenderable } from "@opentui/core"
 import type { createVimState, VimSnapshot } from "./state"
 import { replaceUnderCursor } from "./motions"
+import { originalTextarea, withTextOffsets } from "./offset"
 
 type VimTextPatch = {
   startOffset: number
@@ -120,7 +121,7 @@ export function createVimRepeat(input: {
   // textarea instance instead - it's already known to be the right one.
   function recorderSnapshot(active: VimPatchRepeat): VimSnapshot {
     const recorder = active.recorder
-    if (recorder) return { text: recorder.textarea.plainText, cursor: recorder.textarea.cursorOffset }
+    if (recorder) return { text: recorder.textarea.plainText, cursor: withTextOffsets(recorder.textarea).cursorOffset }
     return input.snapshot()
   }
 
@@ -143,7 +144,7 @@ export function createVimRepeat(input: {
   }
 
   function startRecording(active: VimPatchRepeat) {
-    const textarea = input.textarea()
+    const textarea = originalTextarea(input.textarea())
     const recorder = {
       textarea,
       insertText: textarea.insertText,
