@@ -1,4 +1,5 @@
 import type { TextareaRenderable } from "@opentui/core"
+import { cellColumn, graphemes, nextOffset, offsetAtCellColumn, previousOffset } from "./offset"
 import type { VimRegister } from "./state"
 
 export type VimSpan = { start: number; end: number }
@@ -28,7 +29,7 @@ export function lineEnd(text: string, offset: number) {
 function lineLast(text: string, offset: number) {
   const start = lineStart(text, offset)
   const end = lineEnd(text, offset)
-  if (end > start) return end - 1
+  if (end > start) return previousOffset(text, end)
   return start
 }
 
@@ -94,10 +95,6 @@ function previousParagraphTarget(text: string, cursor: number): number {
   return 0
 }
 
-function lineColumn(text: string, offset: number) {
-  return offset - lineStart(text, offset)
-}
-
 function bracketAtOrAfter(text: string, offset: number) {
   const end = lineEnd(text, offset)
   for (let pos = offset; pos < end; pos++) {
@@ -138,24 +135,16 @@ export function matchingBracketTarget(text: string, offset: number) {
   return null
 }
 
-function moveUp(text: string, offset: number, column: VimWantedColumn = lineColumn(text, offset)) {
-  const targetStart = prevLineStart(text, offset)
-  if (targetStart === undefined) return offset
-  const targetLast = lineLast(text, targetStart)
-  const col = column === "end" ? targetLast - targetStart : column
-  return Math.min(targetStart + col, targetLast)
+function moveToLine(textarea: TextareaRenderable, targetStart: number | undefined, column = getLineColumn(textarea)) {
+  if (targetStart === undefined) return
+  const targetLast = lineLast(textarea.plainText, targetStart)
+  textarea.cursorOffset =
+    column === "end" ? targetLast : Math.min(offsetAtCellColumn(textarea, targetStart, column), targetLast)
 }
 
-function moveDown(text: string, offset: number, column: VimWantedColumn = lineColumn(text, offset)) {
-  const targetStart = nextLineStart(text, offset)
-  if (targetStart === undefined) return offset
-  const targetLast = lineLast(text, targetStart)
-  const col = column === "end" ? targetLast - targetStart : column
-  return Math.min(targetStart + col, targetLast)
-}
-
-export function getLineColumn(textarea: TextareaRenderable) {
-  return lineColumn(textarea.plainText, textarea.cursorOffset)
+export function getLineColumn(textarea: TextareaRenderable): VimWantedColumn {
+  const cursor = textarea.cursorOffset
+  return cellColumn(textarea, lineStart(textarea.plainText, cursor), cursor)
 }
 
 export function moveLeft(textarea: TextareaRenderable) {
@@ -197,14 +186,14 @@ export function alignVisualColumn(textarea: TextareaRenderable, column: number) 
   const text = textarea.plainText
 
   while (cursor.visualCol < column) {
-    const next = textarea.cursorOffset + 1
+    const next = nextOffset(text, textarea.cursorOffset)
     if (next > lineLast(text, textarea.cursorOffset)) break
 
     if (typeof view.setCursorByOffset === "function") view.setCursorByOffset(next)
     else textarea.cursorOffset = next
 
     const moved = view.getVisualCursor()
-    if (moved.offset === cursor.offset || moved.visualRow !== row) {
+    if (moved.offset === cursor.offset || moved.visualRow !== row || moved.visualCol > column) {
       textarea.cursorOffset = cursor.offset
       break
     }
@@ -215,17 +204,15 @@ export function alignVisualColumn(textarea: TextareaRenderable, column: number) 
 export function moveRight(textarea: TextareaRenderable) {
   const text = textarea.plainText
   const last = lineLast(text, textarea.cursorOffset)
-  textarea.cursorOffset = Math.min(last, textarea.cursorOffset + 1)
+  textarea.cursorOffset = Math.min(last, nextOffset(text, textarea.cursorOffset))
 }
 
 export function moveLineUp(textarea: TextareaRenderable, column?: VimWantedColumn) {
-  const text = textarea.plainText
-  textarea.cursorOffset = moveUp(text, textarea.cursorOffset, column)
+  moveToLine(textarea, prevLineStart(textarea.plainText, textarea.cursorOffset), column)
 }
 
 export function moveLineDown(textarea: TextareaRenderable, column?: VimWantedColumn) {
-  const text = textarea.plainText
-  textarea.cursorOffset = moveDown(text, textarea.cursorOffset, column)
+  moveToLine(textarea, nextLineStart(textarea.plainText, textarea.cursorOffset), column)
 }
 
 // Use TextareaRenderable's public APIs so wrapping matches OpenTUI.
@@ -280,7 +267,7 @@ export function visualLineEnd(textarea: TextareaRenderable) {
 
   let offset = textarea.cursorOffset
   while (offset < lineLast(textarea.plainText, offset)) {
-    setVisualOffset(textarea, offset + 1)
+    setVisualOffset(textarea, nextOffset(textarea.plainText, offset))
     const moved = textarea.cursorOffset
     if (moved === offset) return offset
     if (visualRow(textarea) !== row) {
@@ -431,7 +418,7 @@ function nextLinewiseSpan(
 // onBlank branch is only reached by y/c from a blank line with a non-blank
 // target (d-from-blank is always linewise via the multi-line rule).
 function nextCharwiseSpan(text: string, cursor: number, c: NextClassification): VimSpan | null {
-  const end = c.targetIsBlank ? c.target - 1 : c.onBlank ? text.length : c.target + 1
+  const end = c.targetIsBlank ? c.target - 1 : c.onBlank ? text.length : nextOffset(text, c.target)
   if (end <= cursor) return null
   return { start: cursor, end }
 }
@@ -578,12 +565,12 @@ export function nextWordStart(text: string, offset: number, big: boolean) {
   let pos = offset
   if (pos >= text.length) return text.length
 
-  const startClass = wordClass(text[pos], big)
+  const startClass = wordClass(text, pos, big)
   if (startClass !== "blank") {
-    while (pos < text.length && wordClass(text[pos], big) === startClass) pos++
+    while (pos < text.length && wordClass(text, pos, big) === startClass) pos++
   }
 
-  while (pos < text.length && wordClass(text[pos], big) === "blank") pos++
+  while (pos < text.length && wordClass(text, pos, big) === "blank") pos++
   return pos
 }
 
@@ -592,38 +579,41 @@ export function prevWordStart(text: string, offset: number, big: boolean) {
   if (pos <= 0) return 0
   pos--
 
-  while (pos > 0 && wordClass(text[pos], big) === "blank") pos--
+  while (pos > 0 && wordClass(text, pos, big) === "blank") pos--
 
-  const target = wordClass(text[pos], big)
-  while (pos > 0 && wordClass(text[pos - 1], big) === target) pos--
+  const target = wordClass(text, pos, big)
+  while (pos > 0 && wordClass(text, pos - 1, big) === target) pos--
 
   return pos
 }
 
-function wordClass(char: string, big: boolean): "blank" | "word" | "punct" {
+// The rest of a character, such as a combining mark, has the class of its start.
+function wordClass(text: string, offset: number, big: boolean): "blank" | "word" | "punct" {
+  let start = offset
+  while (start > 0 && /[\p{M}\u200d\udc00-\udfff]/u.test(text[start]!)) start--
+  const char = text[start]!
   if (!isBigWord(char)) return "blank"
   if (big || isWord(char)) return "word"
   return "punct"
 }
 
 function wordRunEnd(text: string, offset: number, big: boolean) {
-  const target = wordClass(text[offset], big)
+  const target = wordClass(text, offset, big)
   let pos = offset
-  while (pos + 1 < text.length && wordClass(text[pos + 1], big) === target) pos++
+  while (pos + 1 < text.length && wordClass(text, pos + 1, big) === target) pos++
   return pos
 }
 
 export function wordEnd(text: string, offset: number, big: boolean) {
   if (text.length === 0) return 0
-  let pos = offset
-  if (pos >= text.length) pos = text.length - 1
+  let pos = Math.min(nextOffset(text, offset), text.length) - 1
 
-  const startClass = wordClass(text[pos], big)
-  const atRunEnd = startClass === "blank" || pos + 1 >= text.length || wordClass(text[pos + 1], big) !== startClass
+  const startClass = wordClass(text, pos, big)
+  const atRunEnd = startClass === "blank" || pos + 1 >= text.length || wordClass(text, pos + 1, big) !== startClass
 
   if (atRunEnd) {
     pos++
-    while (pos < text.length && wordClass(text[pos], big) === "blank") pos++
+    while (pos < text.length && wordClass(text, pos, big) === "blank") pos++
     if (pos >= text.length) return text.length - 1
   }
 
@@ -645,34 +635,34 @@ export function wordTextObjectOperation(textarea: TextareaRenderable, around: bo
   if (!around) return buildOperatorResult(text, inner, null, false)
 
   let end = inner.end
-  while (end < text.length && text[end] !== "\n" && wordClass(text[end], big) === "blank") end++
+  while (end < text.length && text[end] !== "\n" && wordClass(text, end, big) === "blank") end++
   if (end > inner.end) return buildOperatorResult(text, { start: inner.start, end }, null, false)
 
   let start = inner.start
-  while (start > 0 && text[start - 1] !== "\n" && wordClass(text[start - 1], big) === "blank") start--
+  while (start > 0 && text[start - 1] !== "\n" && wordClass(text, start - 1, big) === "blank") start--
   return buildOperatorResult(text, { start, end: inner.end }, null, false)
 }
 
 function wordTextObjectInnerSpan(text: string, cursor: number, big: boolean): VimSpan | null {
   const pos = Math.min(cursor, text.length - 1)
   if (text[pos] === "\n") return null
-  const target = wordClass(text[pos], big)
+  const target = wordClass(text, pos, big)
   let start = pos
-  while (start > 0 && wordClass(text[start - 1], big) === target) start--
+  while (start > 0 && wordClass(text, start - 1, big) === target) start--
 
   let end = pos + 1
-  while (end < text.length && wordClass(text[end], big) === target) end++
+  while (end < text.length && wordClass(text, end, big) === target) end++
 
   return start < end ? { start, end } : null
 }
 
 function wordTextObjectBlankSpan(text: string, cursor: number, big: boolean): VimSpan | null {
   let start = Math.min(cursor, text.length - 1)
-  if (wordClass(text[start], big) !== "blank" || text[start] === "\n") return null
-  while (start > 0 && text[start - 1] !== "\n" && wordClass(text[start - 1], big) === "blank") start--
+  if (wordClass(text, start, big) !== "blank" || text[start] === "\n") return null
+  while (start > 0 && text[start - 1] !== "\n" && wordClass(text, start - 1, big) === "blank") start--
 
   let end = start
-  while (end < text.length && text[end] !== "\n" && wordClass(text[end], big) === "blank") end++
+  while (end < text.length && text[end] !== "\n" && wordClass(text, end, big) === "blank") end++
 
   return start < end ? { start, end } : null
 }
@@ -691,7 +681,7 @@ function wordTextObjectAroundBlankSpan(text: string, blank: VimSpan, big: boolea
   let pos = end + 1
   while (pos < text.length) {
     if (text[pos - 1] === "\n" && text[pos] === "\n") return { start: blank.start, end: pos }
-    if (wordClass(text[pos], big) !== "blank") break
+    if (wordClass(text, pos, big) !== "blank") break
     pos++
   }
   if (pos >= text.length) return null
@@ -982,12 +972,12 @@ export function copyWordEnd(rows: VimCopyRow[], get: (idx: number) => string, id
   const text = get(idx)
   const pos = Math.max(0, col - min)
   const end = wordEnd(text, pos, big)
-  if (end > pos && wordClass(text[end], big) !== "blank") return { idx, col: min + end }
+  if (end > pos && wordClass(text, end, big) !== "blank") return { idx, col: min + end }
   for (let i = idx + 1; i < rows.length; i++) {
     const nextRow = rows[i]
     if (!nextRow) continue
     const nextText = get(i)
-    const start = nextText.split("").findIndex((char) => wordClass(char, big) !== "blank")
+    const start = nextText.split("").findIndex((char) => wordClass(char, 0, big) !== "blank")
     if (start === -1) continue
     return { idx: i, col: nextRow.col + wordRunEnd(nextText, start, big) }
   }
@@ -1053,7 +1043,7 @@ export function copyPreviousParagraph(
 export function appendAfterCursor(textarea: TextareaRenderable) {
   const text = textarea.plainText
   const end = lineEnd(text, textarea.cursorOffset)
-  textarea.cursorOffset = Math.min(textarea.cursorOffset + 1, end)
+  textarea.cursorOffset = Math.min(nextOffset(text, textarea.cursorOffset), end)
 }
 
 export function appendLineEnd(textarea: TextareaRenderable) {
@@ -1086,8 +1076,9 @@ export function deleteUnderCursor(textarea: TextareaRenderable): VimRegister {
   const startOffset = textarea.cursorOffset
   const end = lineEnd(text, startOffset)
   if (startOffset >= end) return null
-  const yanked = text[startOffset]
-  deleteOffsets(textarea, startOffset, startOffset + 1)
+  const endOffset = nextOffset(text, startOffset)
+  const yanked = text.slice(startOffset, endOffset)
+  deleteOffsets(textarea, startOffset, endOffset)
   clampCursorToLine(textarea)
   return { text: yanked, linewise: false }
 }
@@ -1177,7 +1168,7 @@ export function replaceUnderCursor(textarea: TextareaRenderable, value: string) 
     textarea.insertText(value)
     return
   }
-  deleteOffsets(textarea, offset, offset + 1)
+  deleteOffsets(textarea, offset, nextOffset(text, offset))
   textarea.insertText(value)
 }
 
@@ -1186,10 +1177,11 @@ export function toggleCase(textarea: TextareaRenderable) {
   const start = textarea.cursorOffset
   const end = lineEnd(text, start)
   if (start >= end) return
-  const char = text[start]
+  const charEnd = nextOffset(text, start)
+  const char = text.slice(start, charEnd)
   const next = swap(char)
   if (next !== char) {
-    deleteOffsets(textarea, start, start + 1)
+    deleteOffsets(textarea, start, charEnd)
     textarea.insertText(next)
     textarea.cursorOffset = start
   }
@@ -1207,7 +1199,7 @@ export function pasteAfter(textarea: TextareaRenderable, reg: VimRegister) {
     textarea.cursorOffset = end + 1
     return
   }
-  textarea.cursorOffset = Math.min(textarea.cursorOffset + 1, textarea.plainText.length)
+  textarea.cursorOffset = Math.min(nextOffset(textarea.plainText, textarea.cursorOffset), textarea.plainText.length)
   textarea.insertText(reg.text)
   textarea.cursorOffset = Math.max(0, textarea.cursorOffset - 1)
 }
@@ -1281,7 +1273,7 @@ export function syncSelection(textarea: TextareaRenderable, anchor: number, line
   const text = textarea.plainText
   const cursor = textarea.cursorOffset
   let lo = Math.min(anchor, cursor)
-  let hi = Math.max(anchor + 1, cursor + 1)
+  let hi = nextOffset(text, Math.max(anchor, cursor))
   if (linewise) {
     lo = lineStart(text, lo)
     hi = lineEnd(text, hi - 1)
@@ -1302,7 +1294,7 @@ export function toggleVisualEnd(textarea: TextareaRenderable, anchor: number, li
   const cursor = textarea.cursorOffset
 
   let lo = Math.min(anchor, cursor)
-  let hi = Math.max(anchor + 1, cursor + 1)
+  let hi = nextOffset(text, Math.max(anchor, cursor))
 
   if (linewise) {
     lo = lineStart(text, lo)
@@ -1322,9 +1314,9 @@ export function clearSelection(textarea: TextareaRenderable) {
 function selectionRange(textarea: TextareaRenderable, anchor?: number, linewise = false) {
   if (anchor === undefined) return null
   let start = Math.min(anchor, textarea.cursorOffset)
-  let end = Math.max(anchor + 1, textarea.cursorOffset + 1)
+  const text = textarea.plainText
+  let end = nextOffset(text, Math.max(anchor, textarea.cursorOffset))
   if (linewise) {
-    const text = textarea.plainText
     start = lineStart(text, start)
     end = lineEnd(text, end - 1)
     if (end < text.length) end++
@@ -1347,9 +1339,7 @@ export function toggleSelectionCase(textarea: TextareaRenderable, linewise = fal
 export function replaceSelection(textarea: TextareaRenderable, value: string, linewise = false, anchor?: number) {
   const sel = selectionRange(textarea, anchor, linewise)
   if (!sel) return
-  const next = textarea.plainText
-    .slice(sel.start, sel.end)
-    .split("")
+  const next = graphemes(textarea.plainText.slice(sel.start, sel.end))
     .map((char) => (char === "\n" ? char : value))
     .join("")
   deleteOffsets(textarea, sel.start, sel.end)

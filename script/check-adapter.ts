@@ -178,14 +178,20 @@ function parseBind(bind: string) {
 }
 
 function fakeTextarea() {
-  return {
+  const textarea = {
     plainText: "",
     cursorOffset: 0,
     focused: true,
     editBuffer: {
       offsetToPosition(offset: number) {
-        return { row: 0, col: offset }
+        return offset <= textarea.plainText.length ? { row: 0, col: offset } : null
       },
+      getLineStartOffset() {
+        return 0
+      },
+    },
+    getTextRange(start: number, end: number) {
+      return this.plainText.slice(start, end)
     },
     editorView: {
       selection: null as { start: number; end: number } | null,
@@ -254,6 +260,7 @@ function fakeTextarea() {
       this.editorView.resetSelection()
     },
   }
+  return textarea
 }
 
 function fakeEvent(name: string, opts: { shift?: boolean; sequence?: string } = {}) {

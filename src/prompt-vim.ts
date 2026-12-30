@@ -4,6 +4,7 @@ import type { Context, KeymapCommand } from "@opencode/plugin/tui/context"
 import { CliRenderEvents, RGBA, type KeyEvent, type TextareaRenderable } from "@opentui/core"
 import { createVimHandler, type VimEvent } from "./vim/handler"
 import { useVimIndicator } from "./vim/indicator"
+import { withTextOffsets } from "./vim/offset"
 import { createVimState, type VimMode, type VimRegister } from "./vim/state"
 
 const PROMPT_RENDER_PATCH = Symbol("ocv-plugin.prompt.render.patch")
@@ -521,14 +522,14 @@ export function createPromptVim(
         paste.editor !== editor || paste.generation !== pasteGeneration ||
         editor !== lastPromptEditor || editor !== context.renderer.currentFocusedEditor
       ) return originalInsertText.apply(editor, args)
-      const pre = { text: editor.plainText, cursor: editor.cursorOffset }
+      const pre = { text: editor.plainText, cursor: withTextOffsets(editor).cursorOffset }
       inserting = true
       try {
         return originalInsertText.apply(editor, args)
       } finally {
         inserting = false
         if (paste.generation === pasteGeneration && !disposed) {
-          const post = { text: editor.plainText, cursor: editor.cursorOffset }
+          const post = { text: editor.plainText, cursor: withTextOffsets(editor).cursorOffset }
           if (pre.text !== post.text) {
             if (lastPaste !== paste || pasteTail?.text !== pre.text) {
               state.commitEdit(pasteTail?.text === pre.text ? pasteTail : pre)
@@ -700,7 +701,7 @@ export function createPromptVim(
     flashSpan = span
     const id = flash
     const cursor = editor.cursorOffset
-    editor.editorView.setSelection(span.start, span.end, editor.selectionBg, editor.selectionFg)
+    withTextOffsets(editor).editorView.setSelection(span.start, span.end, editor.selectionBg, editor.selectionFg)
     editor.cursorOffset = cursor
     context.renderer.requestRender()
     if (flashTimer) clearTimeout(flashTimer)
@@ -711,7 +712,7 @@ export function createPromptVim(
         flashSpan = undefined
         return
       }
-      const selection = editor.editorView.getSelection()
+      const selection = withTextOffsets(editor).editorView.getSelection()
       if (!selection) {
         flashSpan = undefined
         return
@@ -750,7 +751,7 @@ export function createPromptVim(
     register,
     setRegister,
     pasteOverSelection() {
-      const selection = textarea().editorView.getSelection()
+      const selection = withTextOffsets(textarea()).editorView.getSelection()
       if (!selection) return false
       return !flashSpan || selection.start !== flashSpan.start || selection.end !== flashSpan.end
     },
@@ -899,7 +900,7 @@ export function createPromptVim(
       delete editor[PROMPT_RENDER_PATCH]
       if (!editor.isDestroyed) {
         if (flashSpan) {
-          const selection = editor.editorView.getSelection()
+          const selection = withTextOffsets(editor).editorView.getSelection()
           if (selection?.start === flashSpan.start && selection.end === flashSpan.end) editor.clearSelection()
         }
         restorePromptAppearance(editor, patch)

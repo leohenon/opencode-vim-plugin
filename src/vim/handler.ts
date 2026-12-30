@@ -81,6 +81,7 @@ import {
   yankSelection,
 } from "./motions"
 import { applyLangmap } from "./langmap"
+import { nextOffset, withTextOffsets } from "./offset"
 
 export type VimEvent = {
   name?: string
@@ -206,6 +207,9 @@ export function createVimHandler(input: {
   langmap?: Accessor<Record<string, string> | undefined>
   vimEscapeSequence?: string
 }) {
+  const promptTextarea = input.textarea
+  input = { ...input, textarea: () => withTextOffsets(promptTextarea()) }
+
   let wantedColumn: VimWantedColumn | undefined
   let visualWantedColumn: VimWantedColumn | undefined
   let pendingOperatorCount = 1
@@ -638,7 +642,8 @@ export function createVimHandler(input: {
       textarea.cursorOffset = cursor
 
       if (key === "$") {
-        const end = textarea.plainText[target] && textarea.plainText[target] !== "\n" ? target + 1 : target
+        const text = textarea.plainText
+        const end = text[target] && text[target] !== "\n" ? nextOffset(text, target) : target
         return charwiseOperation(end > cursor ? { start: cursor, end } : null)
       }
 
